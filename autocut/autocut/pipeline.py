@@ -152,6 +152,39 @@ def check_speakers(segs, cams: list[str], cfg: dict, workdir: Path, wav16k: Path
     return None
 
 
+def find_speakers(takes, ref, window, dcfg: dict, mix_channel, workdir: Path, rttm, diarize_full):
+    """Who talks when: the chosen way first, the other one when it cannot work here
+    (no AI model on this Mac, mics that all carry the same sound), so a run does not
+    stop over a choice the material does not suit."""
+    from .diarize import DiarizationError
+
+    def by_mics():
+        banner("4. Speakers from the recorder's mic channels")
+        return mics.from_takes(takes, ref.duration, dcfg, mix_channel, workdir)
+
+    def by_ai():
+        banner("4. Diarization")
+        return diarize(ref.wav16k, ref.fp, ref.duration, window, dcfg, workdir, rttm, diarize_full)
+
+    if rttm:
+        return by_ai()
+    ways = [("mics", by_mics), ("ai", by_ai)]
+    if dcfg["method"] != "mics":
+        ways.reverse()
+    errors = []
+    for name, way in ways:
+        try:
+            segs = way()
+        except DiarizationError as e:
+            log.warning("Speaker detection %s did not work: %s", "from the mics" if name == "mics" else "(AI)", e)
+            errors.append(str(e))
+            continue
+        if errors:
+            log.warning("-> used the speaker detection %s instead", "from the mics" if name == "mics" else "(AI)")
+        return segs
+    raise DiarizationError("no speaker detection works on this material:\n  - " + "\n  - ".join(errors))
+
+
 def targets(v) -> list[str]:
     return v if isinstance(v, list) else [v]
 
@@ -308,12 +341,7 @@ def run(project_dir: Path, until: str = "run", config_path: Path | None = None,
         return EXIT_LOW_SYNC if lows else EXIT_OK
 
     dcfg = cfg["diarization"]
-    if dcfg["method"] == "mics" and not rttm:
-        banner("4. Speakers from the recorder's mic channels")
-        segs = mics.from_takes(takes, ref.duration, dcfg, cfg.get("audio_channel"), workdir)
-    else:
-        banner("4. Diarization")
-        segs = diarize(ref.wav16k, ref.fp, ref.duration, window, dcfg, workdir, rttm, diarize_full)
+    segs = find_speakers(takes, ref, window, dcfg, cfg.get("audio_channel"), workdir, rttm, diarize_full)
     cams = list(project.cameras)
     suggested = {}
     unmapped = [s for s, t in speaker_stats(segs).items()

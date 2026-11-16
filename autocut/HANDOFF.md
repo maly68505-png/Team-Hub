@@ -231,6 +231,18 @@ needs the user's MOGRT files + Premiere version; **4** = 22 proxies.
   got cameras with no sound. The nest now carries the clean audio too; the outer nest clip sits on a
   video track only, so that audio is not heard twice.
 
+### Speaker detection that copes (v0.9.13)
+- User's show: stereo recorder mix (same sound on L and R) with "from the mics": MIC 1 and MIC 2 both
+  "talked" the whole 1:54:55, so the cut sat on one camera. Then AI on a Mac without the pyannote model:
+  failed after 9 s with only "Something went wrong".
+- `mics.drop_copies`: a channel whose level difference to another stays flat (std < 1.5 dB while loud)
+  is the same sound, ignored. Only copies left -> DiarizationError; every mic "talking" >= 80% of the
+  speech -> DiarizationError (bleed).
+- `pipeline.find_speakers`: the chosen way first, the other one when it raises (AI without model ->
+  mics; unusable mics -> AI); both failing -> one error naming both reasons.
+- UI: the AI model missing no longer blocks the start (the engine falls back); a failed job shows the
+  ERROR lines in the message box, and opens the models dialog when the model is what is missing.
+
 ### Status at handoff
 - Latest pushed: silence removal, rotation-to-rolling-cameras fix, `summary.json` + the
   "ماذا حدث في آخر قطع" box in the UI, FULL/TEST sequence names. CI green, release updated.

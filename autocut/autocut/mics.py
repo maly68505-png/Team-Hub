@@ -221,11 +221,62 @@ def from_takes(takes, duration: float, dcfg: dict, mix_channel: int | None, work
     return _finish(tl, dcfg)
 
 
+COPY_STD_DB = 1.5    # two channels whose level difference barely moves carry the same sound
+ALL_TALK = 0.8       # every mic "talking" this share of the speech: they all hear everyone
+
+
+def drop_copies(levels: dict[str, np.ndarray]) -> tuple[dict[str, np.ndarray], list[str]]:
+    """A stereo mix (or a channel copied onto another) is one sound on two channels:
+    the level difference between them stays flat while people talk. Keep the first."""
+    kept: dict[str, np.ndarray] = {}
+    dropped = []
+    for label, row in sorted(levels.items()):
+        same = None
+        for k, other in kept.items():
+            both = (row > -100) & (other > -100)
+            if both.sum() < 50:
+                continue
+            loud = both & (np.maximum(row, other) > np.percentile(np.maximum(row, other)[both], 50))
+            if loud.sum() >= 50 and float(np.std(row[loud] - other[loud])) < COPY_STD_DB:
+                same = k
+                break
+        if same:
+            log.warning("  %s carries the same sound as %s (a stereo mix, not a separate mic) — ignored",
+                        label, same)
+            dropped.append(label)
+        else:
+            kept[label] = row
+    return kept, dropped
+
+
 def _finish(tl: Timeline, dcfg: dict) -> list[Segment]:
+    from .diarize import DiarizationError
     if not tl.levels:
-        from .diarize import DiarizationError
         raise DiarizationError("no mic channels to detect speakers from — the clean audio has a "
                                "single channel; use the AI speaker detection instead")
-    segs = segments(tl.levels, float(dcfg.get("mic_margin_db") or 10))
-    log.info("Speakers from %d mic(s): %d talking turns", len(tl.levels), len(segs))
+    levels, dropped = drop_copies(tl.levels)
+    if dropped and len(levels) < 2:
+        raise DiarizationError("the mic channels all carry the same sound (a stereo mix, not one mic "
+                               "per person), so they cannot tell who is speaking — use the AI speaker "
+                               "detection, or put each person's own mic file in the audio folder")
+    segs = segments(levels, float(dcfg.get("mic_margin_db") or 10))
+    talk = {}
+    for sg in segs:
+        talk[sg.speaker] = talk.get(sg.speaker, 0.0) + sg.duration
+    speech = sum(b - a for a, b in _merged(segs))
+    if len(talk) >= 2 and speech > 60 and min(talk.values()) >= ALL_TALK * speech:
+        raise DiarizationError("every mic hears everyone at the same level (each one is 'talking' "
+                               "almost all the time), so the mics cannot tell who is speaking — use "
+                               "the AI speaker detection")
+    log.info("Speakers from %d mic(s): %d talking turns", len(levels), len(segs))
     return segs
+
+
+def _merged(segs: list[Segment]) -> list[tuple[float, float]]:
+    out: list[list[float]] = []
+    for sg in sorted(segs, key=lambda s: s.start):
+        if out and sg.start <= out[-1][1]:
+            out[-1][1] = max(out[-1][1], sg.end)
+        else:
+            out.append([sg.start, sg.end])
+    return [(a, b) for a, b in out]

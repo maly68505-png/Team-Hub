@@ -728,6 +728,10 @@ function appendLog(lines) {
   for (const line of lines) {
     const lvl = (line.match(/^(DEBUG|INFO|WARNING|ERROR)\b/) || [])[1] || "";
     log.append(h("div", { class: lvl }, line));
+    // the reason a job failed: an ERROR line and the lines that continue it
+    if (lvl === "ERROR") { S.errLines = [line.replace(/^ERROR\s*/, "")]; S.inErr = true; }
+    else if (lvl) S.inErr = false;
+    else if (S.inErr && line.trim()) S.errLines.push(line.trim());
   }
   if (atEnd) log.scrollTop = log.scrollHeight;
 }
@@ -741,6 +745,7 @@ async function startJob(body) {
   }
   S.jobKind = body.kind;
   $("log").replaceChildren();
+  S.errLines = [];
   $("jobStep").textContent = "";
   show($("jobMsg"), false);
   show($("jobBar"), true);
@@ -834,8 +839,11 @@ async function reportJob(code) {
       + low.slice(0, 6).join(L("، ", ", ")) + (low.length > 6 ? "…" : "")
       + L(" — راجع جدول المزامنة في الخطوة ٣.", " — see the sync table in step 3.");
   }
+  const why = k === "error" ? (S.errLines || []).join("\n") : "";
+  if (why) text += "\n" + why;
   jobMessage(k, text);
   if (k === "error") show($("log"), true);
+  if (k === "error" && /not installed on this Mac/.test(why)) $("modelsDlg").showModal();
   if (code === 0 && kind === "run") $("outputs").scrollIntoView({ behavior: "smooth", block: "center" });
   if (code === 2 || (code === 0 && kind === "diarize")) $("secSpeakers").scrollIntoView({ behavior: "smooth" });
 }
@@ -856,12 +864,8 @@ async function runStage(kind, extra, before) {
     return jobMessage("error", L("الإعدادات: ", "Settings: ") + e.message);
   }
   // diarization needs the model unless this project was already analysed
-  const needsModel = kind !== "sync" && kind !== "check" && S.project.config.diarization.method !== "mics";
-  if (needsModel && !(await refreshModels()) && !S.project.speakers) {
-    setBusy(false);
-    $("modelsDlg").showModal();
-    return;
-  }
+  // no AI model on this Mac: the engine falls back to the mics by itself, and says so if
+  // that cannot work either (the models dialog opens then)
   const ok = await startJob({ kind, path: S.project.path, ...extra });
   if (!ok) setBusy(false);
 }
