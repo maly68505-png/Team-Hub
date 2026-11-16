@@ -12,7 +12,7 @@ permissions:
 
 jobs:
   build:
-    runs-on: macos-14   # Apple Silicon
+    runs-on: macos-15   # Apple Silicon (macos-14 images are retired)
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
