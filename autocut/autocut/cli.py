@@ -83,6 +83,15 @@ def main(argv: list[str] | None = None) -> int:
     except KeyboardInterrupt:
         log.error("interrupted")
         return 130
+    except Exception as e:  # noqa: BLE001 — never end with a bare traceback: say what broke
+        import traceback
+        if not log.handlers:
+            print(f"ERROR   unexpected problem: {type(e).__name__}: {e}", file=sys.stderr)
+            traceback.print_exc()
+        else:
+            log.error("unexpected problem: %s: %s", type(e).__name__, e)
+            log.debug("%s", traceback.format_exc())
+        return EXIT_ERROR
 
 
 def _models(a) -> int:

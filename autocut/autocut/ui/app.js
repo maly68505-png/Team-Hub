@@ -839,7 +839,10 @@ async function reportJob(code) {
       + low.slice(0, 6).join(L("، ", ", ")) + (low.length > 6 ? "…" : "")
       + L(" — راجع جدول المزامنة في الخطوة ٣.", " — see the sync table in step 3.");
   }
-  const why = k === "error" ? (S.errLines || []).join("\n") : "";
+  let why = k === "error" ? (S.errLines || []).join("\n") : "";
+  if (k === "error" && !why) {   // no ERROR line (a crash): the last lines of the log say what happened
+    why = [...$("log").children].map((d) => d.textContent.trim()).filter(Boolean).slice(-4).join("\n");
+  }
   if (why) text += "\n" + why;
   jobMessage(k, text);
   if (k === "error") show($("log"), true);
